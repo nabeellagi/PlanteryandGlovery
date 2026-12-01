@@ -42,6 +42,8 @@ So how do you stop this second alarm?
 
 Wear Glovery! Glovery is packed with an MPU6050 module that detects your movement and sends its signal to Plantery. Once you finish an exercise session, the alarm will finally stop.
 
+<img src="/Footages/planteryalarm.png"/>
+
 Other than that, Plantery also looks for your emotional condition! Plantery's pot has Glovery's Box beside it. And you can decorate the box using the prebuilt magnetic pins inside this repo. Put the magnetic pins that show your current mood! Your co-worker or friends will be able to see it displayed on your desk.
 
 <img src="/Footages/3.png"/>
