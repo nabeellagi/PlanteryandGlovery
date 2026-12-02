@@ -1,0 +1,46 @@
+{
+  "version": 1,
+  "author": "Nabeel",
+  "editor": "wokwi",
+  "parts": [
+    {
+      "type": "board-xiao-esp32-s3",
+      "id": "esp",
+      "top": 166.98,
+      "left": 180.63,
+      "rotate": 90,
+      "attrs": {}
+    },
+    {
+      "type": "board-ili9341-cap-touch",
+      "id": "lcd1",
+      "top": -152.84,
+      "left": 134.02,
+      "attrs": {}
+    },
+    {
+      "type": "wokwi-potentiometer",
+      "id": "pot1",
+      "top": 191.8,
+      "left": 318.9,
+      "rotate": 90,
+      "attrs": {}
+    }
+  ],
+  "connections": [
+    [ "esp:3V3", "lcd1:VCC", "red", [ "v29.42", "h-105.6", "v-134.4" ] ],
+    [ "esp:GND", "lcd1:GND", "black", [ "v29.42", "h48", "v-105.6", "h-96" ] ],
+    [ "lcd1:CS", "esp:D1", "green", [ "v28.8", "h38.4" ] ],
+    [ "lcd1:D/C", "esp:D2", "green", [ "v19.2", "h9.6" ] ],
+    [ "lcd1:RST", "esp:D3", "green", [ "v28.8", "h9.6" ] ],
+    [ "lcd1:SCK", "esp:D8", "green", [ "v19.2", "h-86.4", "v105.6", "h48" ] ],
+    [ "lcd1:MISO", "esp:D9", "green", [ "v19.2", "h28.8", "v115.2", "h-76.8" ] ],
+    [ "lcd1:SCL", "esp:D5", "green", [ "v19.2", "h-105.6", "v9.6", "h38.4" ] ],
+    [ "lcd1:MOSI", "esp:D10", "green", [ "v28.8", "h-96", "v96", "h86.4" ] ],
+    [ "lcd1:SDA", "esp:D4", "green", [ "v19.2", "h-115.2", "v28.8" ] ],
+    [ "esp:D0", "pot1:SIG", "green", [ "h67.2", "v48.4" ] ],
+    [ "pot1:GND", "esp:GND", "black", [ "h-28.8", "v48", "h-67.2" ] ],
+    [ "pot1:VCC", "esp:3V3", "red", [ "v18.4", "h-105.6" ] ]
+  ],
+  "dependencies": {}
+}
