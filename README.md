@@ -36,6 +36,8 @@ On the other hand, we have Glovery! Glovery is Plantery's companion, and then yo
 
 <img src="/Footages/4.png"/>
 
+<img src="/Footages/Enclosure/15.png"/>
+
 Plantery isn't just as simple as a pot that plays audio when the soil is getting dry. Its interface is accompanied by an exercise alarm that is similar to a pomodoro timer. In the interval of 5-60 minutes per working session, Plantery would play its MP3 audio with the text shown on screen, "Exercise Time!"
 
 So how do you stop this second alarm?
@@ -117,6 +119,12 @@ For the MPU6050 module, use M3x5 screws.
 <img src="/Footages/Enclosure/13.png"/>
 
 Put this Enclosure at the top of the back part of the glove.
+
+<img src="/Footages/Enclosure/15.png"/>
+
+<img src="/Footages/Enclosure/16.png"/>
+
+Image above is the size reference compared to a realistic hand model.
 
 ----
 
