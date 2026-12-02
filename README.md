@@ -31,6 +31,7 @@ Plantery is a smart pot that utilizes ESP32 and is connected to a capacitive moi
 
 <img src="/Footages/1.png"/>
 <img src="/Footages/2.png"/>
+<img src="/Footages/5.png"/>
 
 On the other hand, we have Glovery! Glovery is Plantery's companion, and then you might be asking about the connection between a glove and a pot!
 
