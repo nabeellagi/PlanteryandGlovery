@@ -5,6 +5,8 @@
 #include <Adafruit_ILI9341.h>
 #include <Adafruit_FT6206.h>
 
+#include "image.h"
+
 #define TFT_CS D1
 #define TFT_DC D2
 #define TFT_RST D3
@@ -14,6 +16,8 @@
 #define I2C_SDA D4
 #define I2C_SCL D5
 
+// Soil moisture sensor (potentiometer in Wokwi, capacitive sensor AOUT on real hardware)
+// D0 = GPIO1 = ADC1 channel 0 (ADC1 is safe to use with WiFi)
 #define SOIL_PIN D0
 
 // ================= SETTINGS ===================
@@ -24,7 +28,6 @@
 #define MAX_MINUTES 60
 
 #define AUTO_RESTART 0
-#define ALARM_BLINK 0
 #define SHOW_HINTS 0
 #define DEBUG_TOUCH 1
 
@@ -36,17 +39,31 @@
 #define TFT_W 240
 #define TFT_H 320
 
+static_assert(sizeof(bg)/sizeof(bg[0]) >= (size_t)TFT_W*TFT_H,
+  "image.h must be 240x320 RGB565");
 
+// ----------- LOOK --------------
+#define TFT_SPI_HZ 40000000
+#define TEXT_SHADOW 1
+static const uint16_t TXT_COL = 0xFFFF; // White 
+static const uint16_t SHADOW_COL = 0x2843; // Shadow
+
+// ---------- Soil / WATER ME settings ----------
+// Raw ADC readings (0-4095). Capacitive sensors read HIGH when dry, LOW when wet.
+// Potentiometer: slider toward VCC = dry, toward GND = wet.
+// Calibrate these two on real hardware (reading in air = dry, reading in water = wet).
 #define SOIL_DRY_RAW 3100
 #define SOIL_WET_RAW 1300
 
+// Hysteresis so the screen doesn't flicker around the threshold
 #define SOIL_DRY_BELOW 30      // moisture % below this  -> soil is DRY  (show WATER ME)
 #define SOIL_MOIST_ABOVE 40    // moisture % above this  -> soil is MOIST (leave WATER ME)
 
 #define SOIL_SAMPLE_MS 250     // how often the sensor is read
 #define SOIL_CONFIRM_MS 2000   // a change must hold this long before it counts (debounce)
 
-
+// 1 = if the exercise alarm was interrupted, show it again once the soil is moist
+// 0 = discard the interrupted alarm and go back to the main screen with a fresh timer
 #define RESUME_ALARM_AFTER_WATER 1
 
 #define DEBUG_SOIL 1
@@ -56,11 +73,12 @@
 Adafruit_ILI9341 tft(&SPI, TFT_DC, TFT_CS, TFT_RST);
 Adafruit_FT6206 ts;
 
+#define CANVAS_W 240
+#define CANVAS_H 80
+GFXcanvas16 canvas(CANVAS_W, CANVAS_H);
+
 enum Screen { SCR_MAIN, SCR_EDIT, SCR_ALARM, SCR_WATER };
 Screen screen = SCR_MAIN;
-
-uint16_t YELLOW, BLACK;
-uint16_t fgCol, bgCol;
 
 int exerciseMinutes = DEFAULT_MINUTES;
 int editMinutes = DEFAULT_MINUTES;
@@ -68,21 +86,18 @@ int32_t remainingSec = DEFAULT_MINUTES * SECOND_PER_MINUTE;
 bool running = false;
 uint32_t lastTickMs = 0;
 
-bool alarmInv = false;
-uint32_t lastBlink = 0;
-
 // Touch Tracking
 bool touchDown = false;
 uint32_t touchDownAt = 0, touchLastSeen = 0, lastRepeat = 0;
 
 // Soil / Water state
-bool soilDry = false;
-int soilPct = 100;
-bool soilChanging = false;
+bool soilDry = false;                // confirmed (debounced) state
+int soilPct = 100;                   // latest moisture 0-100
+bool soilChanging = false;           // a different state is being confirmed
 uint32_t soilChangeAt = 0;
 uint32_t lastSoilSample = 0;
 uint32_t lastSoilPrint = 0;
-bool exerciseAlarmPending = false;
+bool exerciseAlarmPending = false;   // exercise alarm was interrupted by WATER ME
 
 // ==================== LAYOUT CONSTANTS ================
 
@@ -94,6 +109,11 @@ bool exerciseAlarmPending = false;
 #define ROW1_Y 234
 #define ROW2_Y 277
 
+#define TIME_RX 20
+#define TIME_RY 96
+#define TIME_RW 200
+#define TIME_RH 66
+
 // EDIT
 #define NUM_X  77
 #define NUM_Y 168
@@ -101,6 +121,12 @@ bool exerciseAlarmPending = false;
 #define MINUS_X 142
 #define PM_Y 249
 
+#define NUM_RX 0
+#define NUM_RY 130
+#define NUM_RW 133
+#define NUM_RH 80
+
+// WATER (5 stacked lines)
 const int WATER_ROWS_Y[5] = { 52, 108, 165, 222, 279 };
 
 
@@ -108,37 +134,88 @@ const int WATER_ROWS_Y[5] = { 52, 108, 165, 222, 279 };
 
 int32_t durationSec() { return (int32_t)exerciseMinutes * SECOND_PER_MINUTE; };
 
-void setTheme(bool inverted) {
-  fgCol = inverted ? YELLOW : BLACK;
-  bgCol = inverted ? BLACK : YELLOW;
-}
-
-void drawText(const char *txt, int cx, int cy, uint8_t size, bool bold = true){
-  int16_t x1, y1;
-  uint16_t w, h;
-
-  tft.setTextSize(size);
-  tft.getTextBounds(txt, 0, 0, &x1, &y1, &w, &h);
-  
-  int x = cx - (int)w / 2 - x1;
-  int y = cy - (int)h / 2 - y1;
-
-  tft.setTextColor(fgCol);
-  tft.setCursor(x, y);
-  tft.print(txt);
-
-  if(bold){
-    int off = size / 3;
-    if(off < 1) off = 1;
-    tft.setCursor(x + off, y);
-    tft.print(txt);
-  }
-}
-
 bool inBox(int x, int y, int cx, int cy, int w, int h){
   return (x >= cx - w / 2 && x <= cx + w / 2 && y >= cy - h / 2 && y <= cy + h / 2);
 }
 
+
+// ==================== BACKGROUND n TEXT RENDERING ===============
+
+void drawBgRect(int x, int y, int w, int h){
+  if(x < 0) { w += x; x = 0;}
+  if(y < 0) { h += y; y = 0;}
+  if(x + w > TFT_W) w = TFT_W - x;
+  if(y + h > TFT_H) h = TFT_H - y;
+  if(w <= 0 || h <= 0) return;
+
+  tft.startWrite();
+  tft.setAddrWindow(x, y, w, h);
+  for(int r = 0; r < h; r++){
+    tft.writePixels(const_cast<uint16_t*>(&bg[(y + r) * TFT_W + x]), w);
+  }
+  tft.endWrite();
+}
+
+void drawBackground() {
+  drawBgRect(0, 0, TFT_W, TFT_H);  
+}
+
+void drawTextTo(Adafruit_GFX &g, int ox, int oy, const char *txt,
+                int cx, int cy, uint8_t size, bool bold){
+  int16_t x1, y1;
+  uint16_t w, h;
+
+  g.setTextSize(size);
+  g.getTextBounds(txt, 0, 0, &x1, &y1, &w, &h);
+
+  int x = cx - ox - (int)w / 2 - x1;
+  int y = cy - oy - (int)h / 2 - y1;
+
+  int off = size / 3;
+  if(off < 1) off = 1;
+
+  auto pass = [&](int px, int py, uint16_t col){
+    g.setTextColor(col);
+    g.setCursor(px, py);
+    g.print(txt);
+    if(bold){
+      g.setCursor(px + off, py);
+      g.print(txt);
+    }
+  };
+
+  #if TEXT_SHADOW
+    int sh = (size >= 3) ? 2 : 1;
+    pass(x + sh, y + sh, SHADOW_COL);
+  #endif
+  pass(x, y, TXT_COL);
+}
+
+void drawText(const char *txt, int cx, int cy, uint8_t size, bool bold = true){
+  drawTextTo(tft, 0, 0, txt, cx, cy, size, bold);
+}
+
+void drawTextRegion(int rx, int ry, int rw, int rh, const char *txt,
+                    int cx, int cy, uint8_t size, bool bold = true){
+  uint16_t *buf = canvas.getBuffer();
+
+  if(buf && rw <= CANVAS_W && rh <= CANVAS_H){
+    for(int r = 0; r < rh; r++){
+      memcpy(buf + r * CANVAS_W, &bg[(ry + r) * TFT_W + rx], rw * sizeof(uint16_t));
+    }
+    drawTextTo(canvas, rx, ry, txt, cx, cy, size, bold);
+
+    tft.startWrite();
+    tft.setAddrWindow(rx, ry, rw, rh);
+    for(int r = 0; r < rh; r++){
+      tft.writePixels(buf + r * CANVAS_W, rw);
+    }
+    tft.endWrite();
+  }else{
+    drawBgRect(rx, ry, rw, rh);
+    drawText(txt, cx, cy, size, bold);
+  }
+}
 
 // ====================== SCREENS ==============
 
@@ -150,26 +227,30 @@ void drawTime() {
   int s = remainingSec % 60;
 
   snprintf(buf, sizeof(buf), "%02d:%02d", m, s);
-  tft.fillRect(0, 98, TFT_W, 62, bgCol);
-  drawText(buf, TFT_W / 2, TIME_Y, 6);
+  drawTextRegion(TIME_RX, TIME_RY, TIME_RW, TIME_RH, buf, TFT_W / 2, TIME_Y, 6);
 }
 
 // Underline current state
 void drawMarks() {
-  tft.fillRect(START_X - 32, ROW1_Y + 11, 64, 3, bgCol);
-  tft.fillRect(START_X - 32, ROW2_Y + 11, 64, 3, bgCol);
+  drawBgRect(START_X - 32, ROW1_Y + 11, 64, 6);
+  drawBgRect(START_X - 32, ROW2_Y + 11, 64, 6);
 
   bool paused = !running && remainingSec > 0 && remainingSec < durationSec();
 
-  if (running) tft.fillRect(START_X - 30, ROW1_Y + 11, 60, 3, fgCol);
-  else if (paused) tft.fillRect(START_X - 30, ROW2_Y + 11, 60, 3, fgCol);
+  int y = -1;
+  if(running) y = ROW1_Y + 11;
+  else if(paused) y = ROW2_Y + 11;
+  if(y < 0) return;
+
+  #if TEXT_SHADOW
+    tft.fillRect(START_X - 30 + 1, y + 1, 60, 3, SHADOW_COL);
+  #endif
+    tft.fillRect(START_X - 30, y, 60, 3, TXT_COL);
 }
 
 void drawMain(){
-  setTheme(false);
-
-  tft.fillScreen(bgCol);
-
+  drawBackground();
+  
   drawText("PLANTERY", TFT_W / 2, 35, 3);
   drawText("TIMER", TFT_W / 2, 62, 3);
 
@@ -190,14 +271,11 @@ void drawMain(){
 void drawEditNumber() {
   char buf[4];
   snprintf(buf, sizeof(buf), "%d", editMinutes);
-  tft.fillRect(0, 132, 133, 74, bgCol);
-  drawText(buf, NUM_X, NUM_Y, 9);
+  drawTextRegion(NUM_RX, NUM_RY, NUM_RW, NUM_RH, buf, NUM_X, NUM_Y, 9);
 }
 
 void drawEdit(){
-  setTheme(false);
-
-  tft.fillScreen(bgCol);
+  drawBackground();
 
   drawText("EXERCISE", TFT_W / 2, 40, 3);
   drawText("EVERY?", TFT_W / 2, 78, 3);
@@ -207,12 +285,15 @@ void drawEdit(){
   drawText("minutes", 175, 181, 2);
 
   // Add and subtract time
+  #if TEXT_SHADOW
+    tft.fillRect(80 + 2, 246 + 2, 22, 6, SHADOW_COL);
+    tft.fillRect(88 + 2, 238 + 2, 6, 22, SHADOW_COL);
+    tft.fillRect(131 + 2, 246 + 2, 22, 6, SHADOW_COL);
+  #endif
 
-  // Plus
-  tft.fillRect(80, 246, 22, 6, BLACK);
-  tft.fillRect(88, 238, 6, 22, BLACK);
-  // Minus
-  tft.fillRect(131, 246, 22, 6, BLACK);
+  tft.fillRect(80, 246, 22, 6, TXT_COL);
+  tft.fillRect(88, 238, 6, 22, TXT_COL);
+  tft.fillRect(131, 246, 22, 6, TXT_COL);
 
   drawText("Tap number to save!", TFT_W / 2, 305, 1, false);
 }
@@ -230,8 +311,7 @@ void changeMinutes(int delta){
 // -------------------- ALARM SCREEN -------------------
 
 void drawAlarm(){
-  setTheme(alarmInv);
-  tft.fillScreen(bgCol);
+  drawBackground();
 
   drawText("EXERCISE", TFT_W / 2, 85, 4);
   drawText("TIME!", TFT_W / 2, 134, 4);
@@ -240,8 +320,6 @@ void drawAlarm(){
 
 void startAlarm() {
   screen = SCR_ALARM;
-  alarmInv = false;
-  lastBlink = millis();
   drawAlarm();
 }
 
@@ -249,18 +327,22 @@ void startAlarm() {
 // -------------------- WATER ME SCREEN -------------------
 
 void drawWater(){
-  setTheme(false);
-  tft.fillScreen(bgCol);
-
+  drawBackground();
+  
   for(int i = 0; i < 5; i++){
     drawText("WATER ME!", TFT_W / 2, WATER_ROWS_Y[i], 4);
   }
 }
 
+// Interrupts whatever screen is showing (main, edit or exercise alarm).
 void startWater(){
+  // The exercise alarm was on screen: remember it so it isn't lost.
   if(screen == SCR_ALARM) exerciseAlarmPending = true;
+
+  // Pause the exercise timer. remainingSec is kept, so Start continues from here.
   running = false;
 
+  // Edit screen: unsaved edit is dropped (editMinutes is reloaded on the next Edit).
   screen = SCR_WATER;
   drawWater();
 }
@@ -310,6 +392,7 @@ void updateSoil(uint32_t now){
   }
 #endif
 
+  // Hysteresis: two different thresholds depending on the current state
   bool wantDry = soilDry ? (soilPct < SOIL_MOIST_ABOVE) : (soilPct < SOIL_DRY_BELOW);
 
   if(wantDry == soilDry){
@@ -457,9 +540,6 @@ void setup(){
 
   analogReadResolution(12);
   analogSetPinAttenuation(SOIL_PIN, ADC_11db);   // full 0-3.3 V range
-
-  YELLOW = tft.color565(233, 250, 103);
-  BLACK = ILI9341_BLACK;
 
   remainingSec = durationSec();
   screen = SCR_MAIN;
