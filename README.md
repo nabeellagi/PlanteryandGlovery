@@ -66,6 +66,10 @@ A phone reminder would be easier to swipe away. Additionally, the gamification f
 
 For details on wirings and all components needed feel free to check [here!](/Wiring/README.md)
 
+<img src="Wiring/img/plantery.png">
+<img src="Wiring/img/glovery.png">
+
+
 ---
 
 # 3D Render (& Assembly Guide Visual)
@@ -129,11 +133,15 @@ Image above is the size reference compared to a realistic hand model.
 
 ----
 
-# How to Make the Magnetic Pins Decoration
+# How to Create the Magnetic Pins Decoration
 
-1. Apply the stickers into any solid objects that you can shape. Maybe a cardboard or custom 3d printed based
+1. Apply the stickers into any solid objects that you can shape. On this case I am using a left over strawboard. Cardboard would work too! Or custom 3d shaped base.
 2. Glue a magnet onto its back
 3. Make sure the directions its facing its correct so that it would stick to the Glove Box!
+
+Here's what I did: 
+
+<img src="/Footages/cutpin.gif"/>
 
 ----
 
